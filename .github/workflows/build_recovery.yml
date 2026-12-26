@@ -16,34 +16,32 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: 1. Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: 2. Instalare unelte necesare
+      - name: 1. Instalare unelte necesare
         run: |
           sudo apt-get update
           sudo apt-get install -y cpio lz4 unzip wget p7zip-full
 
-      - name: 3. Descarcare fisiere oficiale din Release-ul stock-base
+      - name: 2. Descarcare fisiere oficiale din Release-ul stock-base
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download stock-base --pattern "*"
+          gh release download stock-base -R ${{ github.repository }} --pattern "*"
           ls -lh
+          if [ -f "recovery.img.lz4" ]; then lz4 -d recovery.img.lz4 recovery.img; fi
+          if [ -f "vendor_boot.img.lz4" ]; then lz4 -d vendor_boot.img.lz4 vendor_boot.img; fi
 
-      - name: 4. Descarcare Android Image Kitchen (AIK)
+      - name: 3. Descarcare Android Image Kitchen (AIK)
         run: |
-          wget -q "https://github.com" -O aik.zip || git clone --depth=1 https://github.com AIK
-          if [ -f "aik.zip" ]; then unzip -q aik.zip && mv Android-Image-Kitchen-* AIK; fi
+          git clone --depth=1 https://github.com AIK || git clone --depth=1 https://github.com AIK
           chmod +x AIK/*.sh
 
-      - name: 5. Despachetare recovery.img oficial
+      - name: 4. Despachetare recovery.img oficial
         run: |
           cp recovery.img AIK/
           cd AIK
           sudo ./unpackimg.sh recovery.img
 
-      - name: 6. Extragere module Touchscreen (.ko) din vendor_boot.img
+      - name: 5. Extragere module Touchscreen (.ko) din vendor_boot.img
         run: |
           sudo mkdir -p AIK/ramdisk/lib/modules
           if [ -f "vendor_boot.img" ]; then
@@ -57,7 +55,7 @@ jobs:
           echo "=== Module finale in recovery ramdisk ==="
           ls -la AIK/ramdisk/lib/modules/
 
-      - name: 7. Reimpachetare recovery.img si pregatire arhiva Odin (.tar)
+      - name: 6. Reimpachetare recovery.img si pregatire arhiva Odin (.tar)
         run: |
           cd AIK
           sudo ./repackimg.sh
@@ -65,7 +63,7 @@ jobs:
           cd ..
           tar -cvf recovery_A057G_mod.tar recovery.img
 
-      - name: 8. Publicare GitHub Release nou
+      - name: 7. Publicare GitHub Release nou
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag }}
