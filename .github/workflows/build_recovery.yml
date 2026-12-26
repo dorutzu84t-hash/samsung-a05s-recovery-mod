@@ -1,0 +1,79 @@
+name: Build Custom Touch Recovery
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Versiunea noului Release (ex: v1.0-A057G)'
+        required: true
+        default: 'v1.0-A057G'
+
+permissions:
+  contents: write
+
+jobs:
+  build-recovery:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: 2. Instalare unelte necesare
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cpio lz4 unzip wget p7zip-full
+
+      - name: 3. Descarcare fisiere oficiale din Release-ul stock-base
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download stock-base --pattern "*"
+          ls -lh
+
+      - name: 4. Descarcare Android Image Kitchen (AIK)
+        run: |
+          wget -q "https://github.com" -O aik.zip || git clone --depth=1 https://github.com AIK
+          if [ -f "aik.zip" ]; then unzip -q aik.zip && mv Android-Image-Kitchen-* AIK; fi
+          chmod +x AIK/*.sh
+
+      - name: 5. Despachetare recovery.img oficial
+        run: |
+          cp recovery.img AIK/
+          cd AIK
+          sudo ./unpackimg.sh recovery.img
+
+      - name: 6. Extragere module Touchscreen (.ko) din vendor_boot.img
+        run: |
+          sudo mkdir -p AIK/ramdisk/lib/modules
+          if [ -f "vendor_boot.img" ]; then
+            mkdir vendor_unpack && cp vendor_boot.img vendor_unpack/
+            cd vendor_unpack
+            ../AIK/unpackimg.sh vendor_boot.img || true
+            echo "=== Module gasite in vendor_boot.img ==="
+            find . -name "*.ko" -print -exec sudo cp {} ../AIK/ramdisk/lib/modules/ \;
+            cd ..
+          fi
+          echo "=== Module finale in recovery ramdisk ==="
+          ls -la AIK/ramdisk/lib/modules/
+
+      - name: 7. Reimpachetare recovery.img si pregatire arhiva Odin (.tar)
+        run: |
+          cd AIK
+          sudo ./repackimg.sh
+          sudo cp image-new.img ../recovery.img
+          cd ..
+          tar -cvf recovery_A057G_mod.tar recovery.img
+
+      - name: 8. Publicare GitHub Release nou
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag }}
+          name: "Recovery Modificat A057G (${{ github.event.inputs.release_tag }})"
+          body: |
+            Imagine `recovery.img` modificată cu AIK pe GitHub Actions.
+            - Firmware baza: `A057GXXUCDZH2`
+            - Include arhiva `.tar` gata de flash cu Odin (necesita `vbmeta` disabled).
+          files: |
+            recovery.img
+            recovery_A057G_mod.tar
